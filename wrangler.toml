@@ -1,0 +1,26 @@
+name = "aliyun-ecs-monitor"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./pages"
+binding = "ASSETS"
+run_worker_first = true
+
+# 管理口令不要写进这个文件。线上在 Cloudflare 的 Variables and Secrets 里添加 ADMIN_TOKEN。
+# 下面的全 0 id 只给本地调试用。连接到 GitHub 部署前，先执行
+# npx wrangler kv namespace create CONFIG
+# 再把返回的 id 换到这里并推送。变量名必须保持 CONFIG。
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "00000000000000000000000000000000"
+
+[observability]
+enabled = true
+
+# 每分钟：按页面里保存的北京时间执行定时开关机
+# 每 5 分钟：CDT 流量巡检
+# 每天 01:00 UTC = 北京时间 09:00：发送日报
+[triggers]
+crons = ["* * * * *", "*/5 * * * *", "0 1 * * *"]

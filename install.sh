@@ -1,5 +1,7 @@
 #!/bin/bash
 
+# Cloudflare 部署请看 README.md。本脚本仍然只负责在 Linux 上安装，不能在 Workers 里执行。
+
 # 兼容性自救援（issue #7）：本脚本依赖 bash 特性（EUID / function / read -p）且需要交互终端。
 # 若被 sh/dash 执行或经管道灌入（如 wget ... | sh），自动转存后用 bash 从真实终端重新执行，
 # 避免 dash 语法报错、以及脚本内容与交互输入抢占 stdin。

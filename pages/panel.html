@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阿里云 CDT 监控</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f0e8;
+      --card: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #0f766e;
+      --ok: #166534;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    header, main { max-width: 920px; margin: 0 auto; }
+    header { padding: 28px 20px 8px; }
+    header h1 { margin: 0 0 6px; font-size: 28px; }
+    header p, .hint { color: var(--muted); }
+    main { padding: 16px 20px 48px; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font: inherit;
+      background: white;
+      color: inherit;
+    }
+    .grid { display: grid; gap: 12px; }
+    .two { grid-template-columns: 1fr 1fr; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font: inherit;
+      cursor: pointer;
+      background: var(--accent);
+      color: white;
+    }
+    button.secondary { background: #e7e5e4; color: var(--ink); }
+    button.danger { background: transparent; color: var(--danger); padding: 6px 10px; }
+    button.pick { background: white; color: var(--ink); border: 1px solid var(--line); }
+    button:disabled { opacity: 0.55; cursor: wait; }
+    .banner { border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; background: #ecfdf5; color: var(--ok); }
+    .banner.error { background: #fef2f2; color: var(--danger); }
+    pre {
+      margin: 12px 0 0;
+      white-space: pre-wrap;
+      background: #1c1917;
+      color: #f5f5f4;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 12px;
+      overflow: auto;
+    }
+    .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>阿里云 CDT 监控</h1>
+    <p>实例、通知和定时任务保存在 KV。地域、站点、币种和开关机用下拉选择。管理口令仍是环境变量 ADMIN_TOKEN。</p>
+  </header>
+  <main>
+    <div id="banner" hidden></div>
+    <form id="form" hidden>
+      <section>
+        <h2>通知</h2>
+        <div class="grid two">
+          <div>
+            <label for="bot">Telegram Bot Token</label>
+            <input id="bot" autocomplete="off" spellcheck="false">
+          </div>
+          <div>
+            <label for="chat">Chat ID</label>
+            <input id="chat" inputmode="numeric" autocomplete="off">
+          </div>
+          <div>
+            <label for="admins">管理员用户 ID，多个用逗号隔开</label>
+            <input id="admins" autocomplete="off">
+          </div>
+          <div>
+            <label for="bark">Bark 地址，可留空</label>
+            <input id="bark" type="url" placeholder="https://api.day.app/你的key" autocomplete="off">
+          </div>
+        </div>
+        <div id="picks" class="row" style="margin-top:12px"></div>
+      </section>
+      <section>
+        <h2>实例</h2>
+        <div id="users"></div>
+        <button id="add-user" class="secondary" type="button">添加实例</button>
+      </section>
+      <section>
+        <h2>定时开关机</h2>
+        <p class="hint">时间按北京时间，到点执行一次。同一台机器可以各加一条开机和关机。</p>
+        <div id="timers"></div>
+        <button id="add-timer" class="secondary" type="button">添加定时</button>
+      </section>
+      <section>
+        <div class="row">
+          <button type="submit">保存</button>
+          <button id="monitor" class="secondary" type="button">立即巡检</button>
+          <button id="report" class="secondary" type="button">立即发日报</button>
+          <button id="discover" class="secondary" type="button">读取 Telegram 会话</button>
+          <button id="webhook" class="secondary" type="button">设置 Telegram Webhook</button>
+        </div>
+        <p class="hint">保存后马上生效，不用重新部署。</p>
+        <pre id="logs">还没有执行记录。定时任务的日志在 Cloudflare Workers 日志里。</pre>
+      </section>
+    </form>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const adminToken = decodeURIComponent(location.pathname.replace(/^\/+|\/+$/g, "").split("/")[0] || "");
+    const options = { regions: [], bill_endpoints: [], currencies: [], actions: [] };
+    let model = emptyModel();
+
+    function emptyUser() {
+      return {
+        name: "",
+        ak: "",
+        sk: "",
+        region: "cn-hongkong",
+        instance_id: "",
+        traffic_limit: 180,
+        quota: 200,
+        bill_endpoint: "business.aliyuncs.com",
+        currency: "¥",
+        resgroup: "",
+        paused: false,
+        bill_threshold: 1,
+        usd_cny_rate: 7,
+      };
+    }
+    function emptyModel() {
+      return {
+        telegram: { bot_token: "", chat_id: "" },
+        admin_users: [],
+        bark: { bark_url: "" },
+        users: [],
+        timers: [],
+      };
+    }
+    function banner(text, error) {
+      const node = $("banner");
+      node.className = error ? "banner error" : "banner";
+      node.hidden = !text;
+      node.textContent = text || "";
+    }
+    async function api(path, requestOptions = {}) {
+      const response = await fetch(path, {
+        ...requestOptions,
+        headers: { Authorization: "Bearer " + adminToken, ...(requestOptions.headers || {}) },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ("请求失败 " + response.status));
+      return data;
+    }
+    function field(labelText, control) {
+      const wrap = document.createElement("div");
+      const label = document.createElement("label");
+      label.textContent = labelText;
+      wrap.append(label, control);
+      return wrap;
+    }
+    function textInput(value, extra) {
+      const node = document.createElement("input");
+      node.value = value ?? "";
+      if (extra) Object.assign(node, extra);
+      return node;
+    }
+    function selectInput(items, value) {
+      const node = document.createElement("select");
+      for (const item of items) {
+        const option = document.createElement("option");
+        option.value = item.value;
+        option.textContent = item.label;
+        node.append(option);
+      }
+      if ([...node.options].some((item) => item.value === value)) node.value = value;
+      return node;
+    }
+    function bind(node, apply) {
+      node.addEventListener("input", apply);
+      node.addEventListener("change", apply);
+      return node;
+    }
+    function userChoices() {
+      return model.users
+        .filter((user) => user.instance_id)
+        .map((user) => ({ value: user.instance_id, label: `${user.name || "未命名"} ${user.instance_id}` }));
+    }
+    function renderUsers() {
+      const root = $("users");
+      root.replaceChildren();
+      model.users.forEach((user, index) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        const head = document.createElement("div");
+        head.className = "card-head";
+        const title = document.createElement("strong");
+        title.textContent = user.name || user.instance_id || `实例 ${index + 1}`;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger";
+        remove.textContent = "删除";
+        remove.addEventListener("click", () => {
+          model.users.splice(index, 1);
+          model.timers = model.timers.filter((timer) => model.users.some((item) => item.instance_id === timer.instance_id));
+          renderUsers();
+          renderTimers();
+        });
+        head.append(title, remove);
+        const grid = document.createElement("div");
+        grid.className = "grid two";
+        const name = bind(textInput(user.name), () => { user.name = name.value; title.textContent = user.name || user.instance_id || `实例 ${index + 1}`; renderTimers(); });
+        const instanceId = bind(textInput(user.instance_id, { spellcheck: false, autocomplete: "off" }), () => {
+          const previous = user.instance_id;
+          user.instance_id = instanceId.value.trim();
+          for (const timer of model.timers) if (timer.instance_id === previous) timer.instance_id = user.instance_id;
+          title.textContent = user.name || user.instance_id || `实例 ${index + 1}`;
+          renderTimers();
+        });
+        const region = bind(selectInput(options.regions, user.region), () => { user.region = region.value; });
+        const endpoint = bind(selectInput(options.bill_endpoints, user.bill_endpoint), () => { user.bill_endpoint = endpoint.value; });
+        const currency = bind(selectInput(options.currencies, user.currency), () => { user.currency = currency.value; });
+        const paused = bind(selectInput([{ value: "false", label: "正常巡检" }, { value: "true", label: "暂停巡检" }], String(user.paused)), () => { user.paused = paused.value === "true"; });
+        const ak = bind(textInput(user.ak, { spellcheck: false, autocomplete: "off" }), () => { user.ak = ak.value.trim(); });
+        const sk = bind(textInput(user.sk, { type: "password", spellcheck: false, autocomplete: "new-password" }), () => { user.sk = sk.value; });
+        const limit = bind(textInput(user.traffic_limit, { type: "number", min: "1", step: "1" }), () => { user.traffic_limit = limit.value; });
+        const threshold = bind(textInput(user.bill_threshold, { type: "number", min: "0", step: "0.01" }), () => { user.bill_threshold = threshold.value; });
+        const rate = bind(textInput(user.usd_cny_rate, { type: "number", min: "0.01", step: "0.01" }), () => { user.usd_cny_rate = rate.value; });
+        const resgroup = bind(textInput(user.resgroup, { spellcheck: false, autocomplete: "off" }), () => { user.resgroup = resgroup.value.trim(); });
+        grid.append(
+          field("名称", name),
+          field("实例 ID", instanceId),
+          field("地域", region),
+          field("账单站点", endpoint),
+          field("币种", currency),
+          field("巡检", paused),
+          field("AccessKey ID", ak),
+          field("AccessKey Secret", sk),
+          field("流量阈值（GB）", limit),
+          field("账单预警金额（美元）", threshold),
+          field("美元兑人民币汇率", rate),
+          field("资源组 ID，可留空", resgroup),
+        );
+        card.append(head, grid);
+        root.append(card);
+      });
+      if (!model.users.length) {
+        const empty = document.createElement("p");
+        empty.className = "hint";
+        empty.textContent = "还没有实例。";
+        root.append(empty);
+      }
+    }
+    function renderTimers() {
+      const root = $("timers");
+      root.replaceChildren();
+      const choices = userChoices();
+      model.timers.forEach((timer, index) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        const head = document.createElement("div");
+        head.className = "card-head";
+        const title = document.createElement("strong");
+        title.textContent = `定时 ${index + 1}`;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger";
+        remove.textContent = "删除";
+        remove.addEventListener("click", () => {
+          model.timers.splice(index, 1);
+          renderTimers();
+        });
+        head.append(title, remove);
+        const grid = document.createElement("div");
+        grid.className = "grid two";
+        const instance = bind(selectInput(choices.length ? choices : [{ value: "", label: "请先填写实例 ID" }], timer.instance_id), () => { timer.instance_id = instance.value; });
+        instance.disabled = !choices.length;
+        const action = bind(selectInput(options.actions, timer.action), () => { timer.action = action.value; });
+        const time = bind(textInput(timer.time, { type: "time" }), () => { timer.time = time.value; });
+        grid.append(field("实例", instance), field("动作", action), field("北京时间", time));
+        card.append(head, grid);
+        root.append(card);
+      });
+      if (!model.timers.length) {
+        const empty = document.createElement("p");
+        empty.className = "hint";
+        empty.textContent = "还没有定时任务。";
+        root.append(empty);
+      }
+    }
+    function applyConfig(config) {
+      model = {
+        telegram: { bot_token: config.telegram?.bot_token || "", chat_id: config.telegram?.chat_id || "" },
+        admin_users: config.admin_users || [],
+        bark: { bark_url: config.bark?.bark_url || "" },
+        users: (config.users || []).map((user) => ({ ...emptyUser(), ...user })),
+        timers: (config.timers || []).map((timer) => ({ ...timer })),
+      };
+      $("bot").value = model.telegram.bot_token;
+      $("chat").value = model.telegram.chat_id;
+      $("admins").value = model.admin_users.join(", ");
+      $("bark").value = model.bark.bark_url;
+      renderUsers();
+      renderTimers();
+      $("form").hidden = false;
+    }
+    function payload() {
+      const admins = $("admins").value.split(/[\s,，]+/).filter(Boolean).map(Number);
+      return {
+        telegram: { bot_token: $("bot").value.trim(), chat_id: $("chat").value.trim() },
+        admin_users: admins,
+        bark: { bark_url: $("bark").value.trim() },
+        users: model.users,
+        timers: model.timers,
+      };
+    }
+    function addPick(label, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pick";
+      button.textContent = label;
+      button.addEventListener("click", onClick);
+      $("picks").append(button);
+    }
+    $("add-user").addEventListener("click", () => {
+      model.users.push(emptyUser());
+      renderUsers();
+    });
+    $("add-timer").addEventListener("click", () => {
+      const first = userChoices()[0];
+      model.timers.push({ instance_id: first ? first.value : "", action: "stop", time: "23:30" });
+      renderTimers();
+    });
+    $("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      banner("正在保存…");
+      try {
+        const data = await api("/api/config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload()),
+        });
+        applyConfig(data.config);
+        banner("已保存到 KV。");
+      } catch (error) {
+        banner(error.message, true);
+      }
+    });
+    async function run(path, text, body) {
+      banner(text);
+      try {
+        const data = await api(path, {
+          method: "POST",
+          headers: body ? { "Content-Type": "application/json" } : undefined,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (data.logs) $("logs").textContent = data.logs.join("\n") || "执行完成。";
+        if (data.webhook) banner("Webhook 已指向 " + data.webhook);
+        else if (data.hint) banner(data.hint);
+        else banner("执行完成。");
+        $("picks").replaceChildren();
+        for (const chat of data.chats || []) addPick(`${chat.title}：${chat.id}`, () => { $("chat").value = String(chat.id); });
+        for (const person of data.people || []) {
+          addPick(`管理员 ${person.name}：${person.id}`, () => {
+            const ids = new Set($("admins").value.split(/[\s,，]+/).filter(Boolean));
+            ids.add(String(person.id));
+            $("admins").value = [...ids].join(", ");
+          });
+        }
+      } catch (error) {
+        banner(error.message, true);
+      }
+    }
+    $("monitor").addEventListener("click", () => run("/api/run/monitor", "正在巡检…"));
+    $("report").addEventListener("click", () => run("/api/run/report", "正在生成日报…"));
+    $("discover").addEventListener("click", () => run("/api/telegram/discover", "正在读取 Telegram 会话…", { bot_token: $("bot").value.trim() }));
+    $("webhook").addEventListener("click", () => run("/api/telegram/webhook", "正在设置 Webhook…"));
+    async function connect() {
+      try {
+        await api("/api/health");
+        const data = await api("/api/config");
+        Object.assign(options, data.options || {});
+        applyConfig(data.config || emptyModel());
+        if (data.warning) banner(data.warning, true);
+      } catch (error) {
+        banner(error.message, true);
+      }
+    }
+    connect();
+  </script>
+</body>
+</html>
