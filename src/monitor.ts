@@ -1,8 +1,9 @@
 import { getCdtTrafficGb, getInstanceStatus, startInstance, stopInstance } from "./aliyun";
-import { balanceLine, sanitizeMarkdown, sendTelegramAlert } from "./notify";
+import { balanceLine, sanitizeMarkdown, sendTelegramAlert, sendTelegramText } from "./notify";
 import { loadConfig } from "./store";
-import { record } from "./time";
+import { formatShanghai, record } from "./time";
 import type { Env, TelegramConfig, UserConfig } from "./types";
+import { APP_VERSION } from "./version";
 
 async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: string[]): Promise<void> {
   const name = user.name || user.instance_id;
@@ -63,6 +64,42 @@ async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: strin
   } catch (error) {
     record(logs, `[${name}] 检查出错: ${error instanceof Error ? error.message : error}`);
   }
+}
+
+async function hourlyLine(user: UserConfig): Promise<string> {
+  const name = sanitizeMarkdown(user.name || user.instance_id);
+  if (user.paused) return `*${name}*\n巡检已暂停`;
+  try {
+    const traffic = await getCdtTrafficGb(user);
+    const status = await getInstanceStatus(user);
+    const statusText = status === "Running" ? "运行中" : status === "Stopped" ? "已关机" : status || "未知";
+    return `*${name}*\n状态: ${statusText}\n流量: ${traffic.toFixed(2)} / ${user.traffic_limit} GB`;
+  } catch (error) {
+    const reason = sanitizeMarkdown(error instanceof Error ? error.message : String(error));
+    return `*${name}*\n查询失败: ${reason}`;
+  }
+}
+
+export async function runHourlyNotice(env: Env): Promise<string[]> {
+  const logs: string[] = [];
+  try {
+    const config = await loadConfig(env);
+    if (!config.telegram.bot_token || !config.telegram.chat_id) {
+      record(logs, "未配置 Telegram，跳过每小时通知");
+      return logs;
+    }
+    if (config.users.length === 0) {
+      record(logs, "没有配置实例，跳过每小时通知");
+      return logs;
+    }
+    const lines = [`⏰ *[每小时状态]* v${APP_VERSION}`, formatShanghai(), ""];
+    for (const user of config.users) lines.push(await hourlyLine(user), "");
+    const error = await sendTelegramText(config.telegram.bot_token, config.telegram.chat_id, lines.join("\n").trim());
+    record(logs, error ? `每小时通知未发送: ${error}` : "每小时通知已发送");
+  } catch (error) {
+    record(logs, `每小时通知失败: ${error instanceof Error ? error.message : error}`);
+  }
+  return logs;
 }
 
 export async function runMonitor(env: Env): Promise<string[]> {

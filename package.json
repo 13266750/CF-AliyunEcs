@@ -1,14 +1,14 @@
 {
   "name": "aliyun-ecs-monitor",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "deploy:pages": "wrangler pages deploy ./pages --project-name aliyun-ecs-monitor",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/rpc.test.ts"
+    "test": "node --experimental-strip-types --test src/rpc.test.ts src/schedule.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

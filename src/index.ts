@@ -1,19 +1,28 @@
 import { handleFetch } from "./api";
-import { runMonitor } from "./monitor";
+import { runHourlyNotice, runMonitor } from "./monitor";
 import { runReport } from "./report";
+import { dueJobs, scheduledInstant } from "./schedule";
 import { runDueTimers } from "./timers";
 import type { Env } from "./types";
 
-async function dispatch(cron: string, env: Env): Promise<void> {
-  if (cron === "0 1 * * *") {
-    await runReport(env);
-    return;
+async function runJob(name: string, job: () => Promise<unknown>): Promise<void> {
+  try {
+    await job();
+  } catch (error) {
+    console.error(`${name} 失败: ${error instanceof Error ? error.message : error}`);
   }
-  if (cron === "*/5 * * * *") {
-    await runMonitor(env);
-    return;
-  }
-  if (cron === "* * * * *") await runDueTimers(env);
+}
+
+async function dispatch(controller: ScheduledController, env: Env): Promise<void> {
+  const when = scheduledInstant(controller.scheduledTime);
+  const due = dueJobs(when);
+  console.log(
+    `cron ${controller.cron} @ ${when.toISOString()} timers=${due.timers} monitor=${due.monitor} hourly=${due.hourly} report=${due.report}`,
+  );
+  if (due.timers) await runJob("定时开关机", () => runDueTimers(env));
+  if (due.hourly) await runJob("每小时通知", () => runHourlyNotice(env));
+  if (due.monitor) await runJob("流量巡检", () => runMonitor(env));
+  if (due.report) await runJob("日报", () => runReport(env));
 }
 
 function notFound(): Response {
@@ -60,7 +69,7 @@ async function servePanel(request: Request, env: Env): Promise<Response> {
 export default {
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     try {
-      await dispatch(controller.cron, env);
+      await dispatch(controller, env);
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       throw error;

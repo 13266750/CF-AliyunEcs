@@ -1,7 +1,8 @@
 import { discoverTelegram, handleTelegramUpdate, setupWebhook, type TgUpdate } from "./bot";
-import { runMonitor } from "./monitor";
+import { runHourlyNotice, runMonitor } from "./monitor";
 import { runReport } from "./report";
 import { formOptions, loadConfig, saveConfig } from "./store";
+import { APP_VERSION } from "./version";
 import { EMPTY_CONFIG, type Env } from "./types";
 
 const CORS: Record<string, string> = {
@@ -50,7 +51,7 @@ export async function handleFetch(request: Request, env: Env, ctx: ExecutionCont
   }
 
   if (!url.pathname.startsWith("/api/")) return new Response(null, { status: 404 });
-  if (url.pathname === "/api/health") return json({ ok: true, service: "aliyun-ecs-monitor" });
+  if (url.pathname === "/api/health") return json({ ok: true, service: "aliyun-ecs-monitor", version: APP_VERSION });
   if (!env.ADMIN_TOKEN) return json({ error: "Worker 还没有设置 ADMIN_TOKEN" }, 500);
   if (!authorized(request, env)) return json({ error: "管理口令不正确" }, 401);
 
@@ -97,6 +98,9 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   }
   if (url.pathname === "/api/run/report" && request.method === "POST") {
     return json({ ok: true, logs: await runReport(env) });
+  }
+  if (url.pathname === "/api/run/hourly" && request.method === "POST") {
+    return json({ ok: true, logs: await runHourlyNotice(env) });
   }
   if (url.pathname === "/api/telegram/discover" && request.method === "POST") {
     const body = asRecord(await readBody(request));
