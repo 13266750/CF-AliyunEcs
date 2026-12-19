@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "node scripts/cf-deploy.mjs",
     "deploy:pages": "wrangler pages deploy ./pages --project-name aliyun-ecs-monitor",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/rpc.test.ts src/schedule.test.ts"

@@ -1,4 +1,4 @@
-name = "aliyun-ecs-monitor"
+name = "cf-aliyunecs"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
@@ -9,9 +9,8 @@ binding = "ASSETS"
 run_worker_first = true
 
 # 管理口令不要写进这个文件。线上在 Cloudflare 的 Variables and Secrets 里添加 ADMIN_TOKEN。
-# 下面的全 0 id 只给本地调试用。连接到 GitHub 部署前，先执行
-# npx wrangler kv namespace create CONFIG
-# 再把返回的 id 换到这里并推送。变量名必须保持 CONFIG。
+# 全 0 的 id 不能直接部署。Git 构建要执行 node scripts/cf-deploy.mjs，它会创建或复用名为
+# cf-aliyunecs-CONFIG 的 KV，再调用 wrangler deploy。变量名必须保持 CONFIG。
 [[kv_namespaces]]
 binding = "CONFIG"
 id = "00000000000000000000000000000000"

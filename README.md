@@ -14,20 +14,17 @@ Worker 负责巡检、日报、定时开关机和 Telegram Webhook。实例、Te
 
 仓库地址：<https://github.com/13266750/CF-AliyunEcs>
 
-Cloudflare 会读取仓库里的 `wrangler.toml` 并部署 Worker，定时巡检、定时开关机和每天日报都会注册。
+Worker 名称是 `cf-aliyunecs`。Git 构建的部署命令要填 `node scripts/cf-deploy.mjs`，不要填 `npx wrangler deploy`。脚本会创建或复用 KV `cf-aliyunecs-CONFIG`，再部署。直接执行 `npx wrangler deploy` 会因为配置里的全 0 KV id 失败，线上就继续留着 Hello World。
 
-1. 在本机执行 `npx wrangler login`，然后执行 `npx wrangler kv namespace create CONFIG`。
-2. 把命令返回的 id 写进 `wrangler.toml` 里 `[[kv_namespaces]]` 的 `id`，替换现在的全 0。变量名保持 `CONFIG`。提交并推送到 `main`。
-3. 打开 Cloudflare 控制台，进入 Workers & Pages → Create → Connect to Git，选择 `13266750/CF-AliyunEcs`。生产分支选 `main`。检测到 `wrangler.toml` 后直接部署，不用另填构建命令。
-4. 部署完成后，打开这个 Worker 的 Settings → Variables and Secrets，添加加密变量 `ADMIN_TOKEN`。只用字母、数字、下划线和短横线，8 到 256 位。
+1. 打开已经连着 GitHub 的 Worker `cf-aliyunecs`，进入 Settings → Builds。
+2. 生产分支选 `main`。根目录和构建命令留空。部署命令填 `node scripts/cf-deploy.mjs`。
+3. 部署完成后，打开 Settings → Variables and Secrets，添加加密变量 `ADMIN_TOKEN`。只用字母、数字、下划线和短横线，8 到 256 位。
 
-网站根路径不会打开界面。入口是 `https://aliyun-ecs-monitor.<你的子域>.workers.dev/ADMIN_TOKEN`。进去后填写实例和通知，点保存即可。之后改页面配置不用重新部署；改代码后推送到 `main` 会自动重新部署。
-
-全 0 的 KV id 只能本地调试。不替换就连接到 GitHub，线上部署会失败。
+网站根路径不会打开界面。入口是 `https://cf-aliyunecs.<你的子域>.workers.dev/ADMIN_TOKEN`。进去后填写实例和通知，点保存即可。之后改页面配置不用重新部署；改代码后推送到 `main` 会自动重新部署。
 
 ## 在本机用 Wrangler 部署
 
-把 `.dev.vars.example` 复制为 `.dev.vars`，只填 `ADMIN_TOKEN`。KV id 同样先换成上一步创建的命名空间。线上再执行 `npx wrangler secret put ADMIN_TOKEN`。然后：
+把 `.dev.vars.example` 复制为 `.dev.vars`，只填 `ADMIN_TOKEN`。本机执行部署前要设置 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。线上再执行 `npx wrangler secret put ADMIN_TOKEN`。然后：
 
 ```powershell
 npm install
