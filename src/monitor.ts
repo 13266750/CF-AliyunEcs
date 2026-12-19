@@ -1,9 +1,13 @@
-import { getCdtTrafficGb, getInstanceStatus, startInstance, stopInstance } from "./aliyun";
+import { describeInstance, getCdtTrafficGb, startInstance, stopInstance } from "./aliyun";
 import { balanceLine, sanitizeMarkdown, sendTelegramAlert, sendTelegramText } from "./notify";
 import { loadConfig } from "./store";
-import { formatShanghai, record } from "./time";
-import type { Env, TelegramConfig, UserConfig } from "./types";
+import { createdLabel, formatShanghai, record, uptimeLabel } from "./time";
+import type { Env, InstanceDetail, TelegramConfig, UserConfig } from "./types";
 import { APP_VERSION } from "./version";
+
+function clockText(detail: InstanceDetail): string {
+  return `创建: ${createdLabel(detail.creationTime)}\n已运行: ${uptimeLabel(detail.status, detail.startTime)}`;
+}
 
 async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: string[]): Promise<void> {
   const name = user.name || user.instance_id;
@@ -14,8 +18,9 @@ async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: strin
 
   try {
     const traffic = await getCdtTrafficGb(user);
-    const status = await getInstanceStatus(user);
-    if (!status) {
+    const detail = await describeInstance(user);
+    const status = detail?.status;
+    if (!detail || !status) {
       record(logs, `[${name}] 未找到实例 ${user.instance_id}`);
       return;
     }
@@ -31,7 +36,7 @@ async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: strin
           await sendTelegramAlert(
             telegram,
             "恢复监控",
-            `机器: ${sanitizeMarkdown(name)}\n当前流量: ${traffic.toFixed(2)}GB${line}\n动作: 已发送开机命令 ✅`,
+            `机器: ${sanitizeMarkdown(name)}\n${clockText(detail)}\n当前流量: ${traffic.toFixed(2)}GB${line}\n动作: 已发送开机命令 ✅`,
             "green",
           );
         } catch (error) {
@@ -55,7 +60,7 @@ async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: strin
       await sendTelegramAlert(
         telegram,
         "流量预警",
-        `机器: ${sanitizeMarkdown(name)}\n当前流量: ${traffic.toFixed(2)}GB${line}\n动作: 已触发止损关机 🛑`,
+        `机器: ${sanitizeMarkdown(name)}\n${clockText(detail)}\n当前流量: ${traffic.toFixed(2)}GB${line}\n动作: 已触发止损关机 🛑`,
         "red",
       );
       return;
@@ -68,12 +73,18 @@ async function checkUser(user: UserConfig, telegram: TelegramConfig, logs: strin
 
 async function hourlyLine(user: UserConfig): Promise<string> {
   const name = sanitizeMarkdown(user.name || user.instance_id);
-  if (user.paused) return `*${name}*\n巡检已暂停`;
+  if (user.paused) {
+    const detail = await describeInstance(user).catch(() => null);
+    const clock = detail ? `\n${clockText(detail)}` : "";
+    return `*${name}*\n巡检已暂停${clock}`;
+  }
   try {
     const traffic = await getCdtTrafficGb(user);
-    const status = await getInstanceStatus(user);
+    const detail = await describeInstance(user);
+    const status = detail?.status;
     const statusText = status === "Running" ? "运行中" : status === "Stopped" ? "已关机" : status || "未知";
-    return `*${name}*\n状态: ${statusText}\n流量: ${traffic.toFixed(2)} / ${user.traffic_limit} GB`;
+    const clock = detail ? `\n${clockText(detail)}` : "";
+    return `*${name}*\n状态: ${statusText}${clock}\n流量: ${traffic.toFixed(2)} / ${user.traffic_limit} GB`;
   } catch (error) {
     const reason = sanitizeMarkdown(error instanceof Error ? error.message : String(error));
     return `*${name}*\n查询失败: ${reason}`;

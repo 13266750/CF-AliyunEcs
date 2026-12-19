@@ -1,7 +1,7 @@
 import { currencySymbol, describeInstance, getAccountBalance, getCdtTrafficGb, getInstanceBill } from "./aliyun";
 import { sanitizeMarkdown, sendBark, sendTelegramText } from "./notify";
 import { loadConfig } from "./store";
-import { record, shanghaiNow } from "./time";
+import { createdLabel, record, shanghaiNow, uptimeLabel } from "./time";
 import type { Env, Money, UserConfig } from "./types";
 
 function moneyText(user: UserConfig, money: Money | null, owe: boolean): string {
@@ -18,7 +18,11 @@ async function reportUser(
   const name = user.name || user.instance_id || "Unknown_Device";
   if (user.paused) {
     record(logs, `[${name}] 监控已暂停，日报只标注暂停`);
-    return `👤 *${sanitizeMarkdown(name)}* (暂停)\n ⏸️ 监控: 已暂停\n`;
+    const detail = await describeInstance(user).catch(() => null);
+    const clock = detail
+      ? ` 🕐 创建: ${createdLabel(detail.creationTime)}\n ⏱️ 已运行: ${uptimeLabel(detail.status, detail.startTime)}\n`
+      : "";
+    return `👤 *${sanitizeMarkdown(name)}* (暂停)\n ⏸️ 监控: 已暂停\n${clock}`;
   }
 
   const quota = user.traffic_limit || 180;
@@ -28,6 +32,8 @@ async function reportUser(
   let status = "NotFound";
   let ip = "N/A";
   let spec = "N/A";
+  let creationTime = "";
+  let startTime = "";
 
   try {
     traffic = await getCdtTrafficGb(user);
@@ -54,6 +60,8 @@ async function reportUser(
       status = detail.status;
       ip = detail.ip;
       spec = detail.spec;
+      creationTime = detail.creationTime;
+      startTime = detail.startTime;
     }
   } catch (error) {
     record(logs, `[${name}] 实例查询失败: ${error instanceof Error ? error.message : error}`);
@@ -85,6 +93,8 @@ async function reportUser(
   const block = [
     `👤 *${sanitizeMarkdown(name)}* (${spec})`,
     ` 🖥️ 状态: ${runIcon} ${status}`,
+    ` 🕐 创建: ${createdLabel(creationTime)}`,
+    ` ⏱️ 已运行: ${uptimeLabel(status, startTime)}`,
     ` 🌐 IP: \`${ip}\``,
     ` 📉 流量: ${trafficText}`,
     ` 💰 账单: *${billText}*`,

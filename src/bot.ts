@@ -8,7 +8,7 @@ import {
 } from "./aliyun";
 import { editTelegramMessage, sanitizeMarkdown, sendTelegramMessage, telegramCall } from "./notify";
 import { loadConfig } from "./store";
-import { formatShanghai } from "./time";
+import { createdLabel, formatShanghai, uptimeLabel } from "./time";
 import type { AppConfig, Env, UserConfig } from "./types";
 
 interface TgChat {
@@ -130,6 +130,8 @@ async function collectStatus(user: UserConfig): Promise<string> {
     `📅 时间: ${formatShanghai()}`,
     `👤 实例: *${sanitizeMarkdown(displayName(user))}* (${detail.spec})`,
     `🖥️ 状态: ${statusIcons[detail.status] || "❓"} ${detail.status}`,
+    `🕐 创建: ${createdLabel(detail.creationTime)}`,
+    `⏱️ 已运行: ${uptimeLabel(detail.status, detail.startTime)}`,
     `🌐 IP: \`${detail.ip}\``,
     `📉 流量: ${trafficText}`,
     `💰 账单: ${billText}`,

@@ -45,6 +45,8 @@ export interface InstanceDetail {
   status: string;
   ip: string;
   spec: string;
+  creationTime: string;
+  startTime: string;
 }
 
 export interface Money {

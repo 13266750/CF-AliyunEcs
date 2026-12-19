@@ -55,6 +55,8 @@ export async function describeInstance(user: UserConfig): Promise<InstanceDetail
     status: String(found.Status || "Unknown"),
     ip: eip || firstPublic || "无公网IP",
     spec: `${Number(found.Cpu || 0)}C${memory}G`,
+    creationTime: String(found.CreationTime || ""),
+    startTime: String(found.StartTime || ""),
   };
 }
 
