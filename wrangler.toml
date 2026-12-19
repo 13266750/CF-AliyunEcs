@@ -8,12 +8,11 @@ directory = "./pages"
 binding = "ASSETS"
 run_worker_first = true
 
-# 管理口令不要写进这个文件。线上在 Cloudflare 的 Variables and Secrets 里添加 ADMIN_TOKEN。
-# 全 0 的 id 不能直接部署。Git 构建要执行 node scripts/cf-deploy.mjs，它会创建或复用名为
-# cf-aliyunecs-CONFIG 的 KV，再调用 wrangler deploy。变量名必须保持 CONFIG。
+# 管理口令不要写进这个文件。在 Worker 的 Settings → Variables and Secrets 里添加加密变量 ADMIN_TOKEN。
+# 不要把口令写成普通变量，否则构建日志会把它打出来，下次部署也会把它清掉。
 [[kv_namespaces]]
 binding = "CONFIG"
-id = "00000000000000000000000000000000"
+id = "17ac6dfefd35447d893c29c3612d4d57"
 
 [observability]
 enabled = true
